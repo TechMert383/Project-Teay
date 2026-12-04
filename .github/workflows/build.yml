@@ -12,23 +12,35 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Free Space
+      - name: Free Disk Space
         run: |
           df -h
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache /opt/az /usr/share/swift /usr/local/julia* /usr/lib/jvm /usr/share/java
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache /opt/az /usr/share/swift /usr/local/julia* /usr/lib/jvm /usr/share/java 2>/dev/null || true
+          sudo apt-get clean || true
+          sudo rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* 2>/dev/null || true
+          docker system prune -af 2>/dev/null || true
           sudo swapoff -a || true
           sudo fallocate -l 16G /swapfile || true
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          sudo chmod 600 /swapfile || true
+          sudo mkswap /swapfile || true
+          sudo swapon /swapfile || true
           df -h
 
       - name: Install Deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc build-essential flex bison curl git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 unzip ccache openjdk-8-jdk
+          sudo apt-get install -y bc build-essential flex bison curl git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 unzip ccache openjdk-11-jdk
+          java -version
+          python3 --version
 
-      - name: Sync Repos - DOGRU YONTEM
+      - name: Check Branches
+        run: |
+          echo "AOSP Branch Kontrol"
+          git ls-remote --heads https://android.googlesource.com/platform/manifest android-13.0.0_r52
+          echo "Treble Branch Kontrol"
+          git ls-remote --heads https://github.com/TrebleDroid/treble_manifest android-13.0 || echo "android-13.0 yok, master kullanilacak"
+
+      - name: Sync Repos
         timeout-minutes: 300
         run: |
           set -e
@@ -41,28 +53,42 @@ jobs:
           git config --global color.ui false
           mkdir -p aosp
           cd aosp
-          # 1. AOSP 13 Google manifest - BU VAR, KESIN
           repo init -u https://android.googlesource.com/platform/manifest -b android-13.0.0_r52 --depth=1
-          # 2. TrebleDroid manifest - BU DA VAR, android-13.0 branch'i bunda
-          git clone https://github.com/TrebleDroid/treble_manifest .repo/local_manifests -b android-13.0
-          echo ">>> SYNC BASLADI <<<"
-          repo sync -c -j4 --force-sync --no-clone-bundle --no-tags --current-branch
-          echo ">>> SYNC BITTI <<<"
-          ls device/phh/treble/
+          rm -rf .repo/local_manifests
+          if git ls-remote --heads https://github.com/TrebleDroid/treble_manifest android-13.0 | grep -q android-13.0; then
+            echo "treble_manifest android-13.0 bulundu"
+            git clone https://github.com/TrebleDroid/treble_manifest .repo/local_manifests -b android-13.0 --depth=1
+          else
+            echo "android-13.0 yok, master kullaniliyor"
+            git clone https://github.com/TrebleDroid/treble_manifest .repo/local_manifests --depth=1
+          fi
+          ls .repo/local_manifests/
+          echo "SYNC BASLADI"
+          df -h
+          for i in 1 2 3; do
+            echo "Deneme $i"
+            repo sync -c --no-tags --no-clone-bundle --depth=1 --optimized-fetch --prune -j4 --force-sync --current-branch && break || sleep 10
+          done
+          echo "SYNC BITTI"
+          df -h
+          ls device/phh/treble/ | head -20
 
-      - name: Build GSI - GApps + NoRoot
+      - name: Build GSI
         timeout-minutes: 300
         run: |
           set -e
           cd aosp
           export PATH=$HOME/bin:$PATH
-          # Treble patch'leri uygula
-          (cd device/phh/treble; git clean -fdx; bash generate.sh) || true
+          export USE_CCACHE=1
+          export CCACHE_DIR=$HOME/.ccache
+          ccache -M 50G || true
+          if [ -f device/phh/treble/generate.sh ]; then
+            (cd device/phh/treble; bash generate.sh) || echo "generate.sh atlandi, devam"
+          fi
           source build/envsetup.sh
-          # bgN = GApps VAR + Root YOK
           lunch treble_arm64_bgN-userdebug
           make -j$(nproc) systemimage
-          echo ">>> BUILD BITTI <<<"
+          echo "BUILD BITTI"
           ls -lh out/target/product/treble_arm64_bgN/system.img
 
       - name: Upload GSI
@@ -71,4 +97,3 @@ jobs:
           name: TeayAOSP-GSI-GApps-NoRoot
           path: aosp/out/target/product/treble_arm64_bgN/system.img
           if-no-files-found: error
-        
