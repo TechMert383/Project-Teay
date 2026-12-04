@@ -24,12 +24,12 @@ jobs:
       - name: Clone Treble Builder
         run: |
           export PATH=$HOME/bin:$PATH
-          git clone https://github.com/ponces/treble_build_aosp.git -b android-13.0 treble
-          cd treble
-          bash build.sh
+          git clone https://github.com/ponces/treble_build_aosp.git -b android-13.0 treble_build_aosp
+          
+          bash treble_build_aosp/build.sh
       - name: Rename to TeayAOSP
         run: |
-          ls treble/out/target/product/tdgsi_arm64_ab/ || true
+          ls treble_build_aosp/out/target/product/tdgsi_arm64_ab/
       - name: Upload TeayAOSP
         uses: actions/upload-artifact@v4
         with:
