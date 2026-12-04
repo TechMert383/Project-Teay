@@ -39,8 +39,7 @@ jobs:
           export PATH=$HOME/bin:$PATH
           export REPO_URL=https://github.com/GerritCodeReview/git-repo
           git clone https://github.com/ponces/treble_build_aosp.git -b android-13.0 treble_build_aosp
-          cd treble_build_aosp
-          bash build.sh
+          bash treble_build_aosp/build.sh
 
       - name: Upload TeayAOSP
         if: always()
