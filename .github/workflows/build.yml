@@ -32,11 +32,14 @@ jobs:
           git config --global user.name "Teay"
           git config --global user.email "teay@teay.com"
           git config --global color.ui false
+          git config --global --unset-all http.https://github.com/.extraheader || true
+          git config --global credential.helper ""
+          unset GITHUB_TOKEN
           mkdir -p lineage
           cd lineage
-          repo init -u https://github.com/LineageOS/android.git -b lineage-22.2
+          repo init -u https://github.com/LineageOS/android.git -b lineage-22.2 --no-clone-bundle --no-tags
           rm -rf .repo/local_manifests
-          git clone https://github.com/ponces/treble_manifest.git .repo/local_manifests -b lineage-22.2 || git clone https://github.com/ponces/treble_manifest.git .repo/local_manifests
+          git clone https://github.com/phhusson/treble_manifest.git .repo/local_manifests -b lineage-22.2 || git clone https://github.com/phhusson/treble_manifest.git .repo/local_manifests || git clone https://github.com/TrebleDroid/treble_experimentations.git .repo/local_manifests
           ls .repo/local_manifests/
           rm -f .repo/local_manifests/replace.xml
           echo "SYNC BASLADI"
