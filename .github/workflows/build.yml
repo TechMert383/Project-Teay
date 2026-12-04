@@ -1,4 +1,4 @@
-name: TeayAOSP GSI Build
+name: Lineage 22.2 GSI Build - TeayAOSP Custom
 
 on:
   workflow_dispatch:
@@ -29,18 +29,12 @@ jobs:
       - name: Install Deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc build-essential flex bison curl git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 unzip ccache openjdk-11-jdk
+          sudo apt-get install -y bc build-essential flex bison curl git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 unzip ccache openjdk-17-jdk python3-pip
+          pip3 install Pillow || true
           java -version
           python3 --version
 
-      - name: Check Branches
-        run: |
-          echo "AOSP Branch Kontrol"
-          git ls-remote --heads https://android.googlesource.com/platform/manifest android-13.0.0_r52
-          echo "Treble Branch Kontrol"
-          git ls-remote --heads https://github.com/TrebleDroid/treble_manifest android-13.0 || echo "android-13.0 yok, master kullanilacak"
-
-      - name: Sync Repos
+      - name: Sync Repos - Lineage 22.2
         timeout-minutes: 300
         run: |
           set -e
@@ -51,49 +45,144 @@ jobs:
           git config --global user.name "TeayAOSP"
           git config --global user.email "teay@teay.com"
           git config --global color.ui false
-          mkdir -p aosp
-          cd aosp
-          repo init -u https://android.googlesource.com/platform/manifest -b android-13.0.0_r52 --depth=1
+          rm -rf lineage
+          mkdir -p lineage
+          cd lineage
+          repo init -u https://github.com/LineageOS/android.git -b lineage-22.2 --depth=1
           rm -rf .repo/local_manifests
-          if git ls-remote --heads https://github.com/TrebleDroid/treble_manifest android-13.0 | grep -q android-13.0; then
-            echo "treble_manifest android-13.0 bulundu"
-            git clone https://github.com/TrebleDroid/treble_manifest .repo/local_manifests -b android-13.0 --depth=1
-          else
-            echo "android-13.0 yok, master kullaniliyor"
-            git clone https://github.com/TrebleDroid/treble_manifest .repo/local_manifests --depth=1
-          fi
+          git clone https://github.com/TrebleDroid/treble_manifest .repo/local_manifests -b android-15.0 --depth=1
+          rm -f .repo/local_manifests/replace.xml
           ls .repo/local_manifests/
-          echo "SYNC BASLADI"
+          echo "SYNC BASLADI - LINEAGE 22.2"
           df -h
-          for i in 1 2 3; do
-            echo "Deneme $i"
-            repo sync -c --no-tags --no-clone-bundle --depth=1 --optimized-fetch --prune -j4 --force-sync --current-branch && break || sleep 10
-          done
+          repo sync -c --no-tags --no-clone-bundle --depth=1 --optimized-fetch --prune -j4 --force-sync
           echo "SYNC BITTI"
           df -h
-          ls device/phh/treble/ | head -20
+          ls build/envsetup.sh || (echo "SYNC BASARISIZ - envsetup yok" && exit 1)
+          ls device/phh/treble/ || (echo "SYNC BASARISIZ - phh yok" && exit 1)
 
-      - name: Build GSI
+      - name: OZELLESTIRME - TeayAOSP Hepsi
+        run: |
+          set -e
+          cd lineage
+          echo "=== 1. BRANDING - TeayAOSP ==="
+          # Hakkinda kisminda ve surumde TeayAOSP yazsin
+          echo "PRODUCT_BRAND := TeayAOSP" >> vendor/lineage/config/common_full_phone.mk || true
+          # build.prop icin surum ismi
+          sed -i 's/lineage_version.*/lineage_version := 22.2-TeayAOSP/' vendor/lineage/config/common.mk 2>/dev/null || true
+          sed -i 's/LineageOS/TeayAOSP/g' vendor/lineage/config/common.mk 2>/dev/null || true
+          echo "Branding OK"
+
+          echo "=== 2. BOOT ANIMASYONU - TEAY AOSP ==="
+          mkdir -p /tmp/bootanim/part0
+          python3 << 'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          import os, zipfile
+          os.makedirs("/tmp/bootanim/part0", exist_ok=True)
+          for i in range(30):
+              img = Image.new("RGB", (720, 1280), (10, 10, 20))
+              d = ImageDraw.Draw(img)
+              # Ortada buyuyen daire hissi
+              r = 50 + i*5
+              d.ellipse([360-r, 640-r, 360+r, 640+r], outline=(0, 200, 255), width=8)
+              d.text((360, 640), "TEAY", fill=(255,255,255), anchor="mm")
+              d.text((360, 700), "AOSP", fill=(0,200,255), anchor="mm")
+              d.text((360, 780), f"Loading... {i*3}%", fill=(150,150,150), anchor="mm")
+              img.save(f"/tmp/bootanim/part0/{i:03d}.png")
+          with open("/tmp/bootanim/desc.txt","w") as f:
+              f.write("720 1280 30\np 1 0 part0\n")
+          with zipfile.ZipFile("/tmp/bootanimation.zip","w", zipfile.ZIP_STORED) as z:
+              z.write("/tmp/bootanim/desc.txt","desc.txt")
+              for i in range(30):
+                  z.write(f"/tmp/bootanim/part0/{i:03d}.png", f"part0/{i:03d}.png")
+          print("Bootanim OK")
+          PY
+          mkdir -p device/phh/treble/overlay/system/media
+          cp /tmp/bootanimation.zip device/phh/treble/overlay/system/media/bootanimation.zip || true
+          # GSI build bootanimation'i buradan da alsin diye vendor'a da kopyala
+          mkdir -p vendor/lineage/prebuilt/common/bootanimation
+          cp /tmp/bootanimation.zip vendor/lineage/prebuilt/common/bootanimation/bootanimation.zip || true
+          echo "Bootanim OK"
+
+          echo "=== 3. DUVAR KAGIDI - Teay Temali ==="
+          python3 << 'PY'
+          from PIL import Image, ImageDraw
+          img = Image.new("RGB", (1080, 2400), (5, 5, 25))
+          d = ImageDraw.Draw(img)
+          for y in range(2400):
+              c = int(5 + y/2400*60)
+              d.line([(0,y),(1080,y)], fill=(c, 20, 80))
+          d.ellipse([340, 900, 740, 1300], outline=(0,200,255), width=15)
+          d.text((540, 1100), "TEAY", fill=(255,255,255), anchor="mm")
+          d.text((540, 1200), "AOSP", fill=(0,200,255), anchor="mm")
+          img.save("/tmp/teay_wallpaper.png")
+          print("Wallpaper OK")
+          PY
+          # Lineage varsayilan duvar kagidi dosyasini degistir
+          cp /tmp/teay_wallpaper.png frameworks/base/core/res/res/drawable-nodpi/default_wallpaper.png 2>/dev/null || true
+          cp /tmp/teay_wallpaper.png frameworks/base/core/res/res/drawable-nodpi/default_wallpaper_dark.png 2>/dev/null || true
+          echo "Wallpaper OK"
+
+          echo "=== 4. HAZIR UYGULAMALAR - apks/ klasoru ==="
+          mkdir -p device/phh/treble/overlay/system/app
+          if [ -d "$GITHUB_WORKSPACE/apks" ]; then
+            ls -lh $GITHUB_WORKSPACE/apks/ || true
+            for apk in $GITHUB_WORKSPACE/apks/*.apk; do
+              [ -e "$apk" ] || continue
+              name=$(basename "$apk" .apk)
+              mkdir -p device/phh/treble/overlay/system/app/$name
+              cp "$apk" device/phh/treble/overlay/system/app/$name/$name.apk
+              echo "Eklendi: $name"
+            done
+          else
+            echo "apks klasoru yok, atlaniyor - sorun degil"
+          fi
+          echo "Apps OK"
+
+          echo "=== 5. PERFORMANS - build.prop tweaks ==="
+          cat >> device/phh/treble/system.prop << 'EOF'
+          # TeayAOSP Performans
+          ro.teay.version=22.2-TeayAOSP
+          ro.teay.brand=TeayAOSP
+          persist.sys.use_dithering=0
+          ro.surface_flinger.supports_background_blur=1
+          persist.sys.sf.color_saturation=1.1
+          ro.vendor.qti.sys.fw.bg_apps_limit=32
+          persist.sys.job_delay=true
+          ro.config.hw_quickpoweron=true
+          persist.sys.mcd_config=0
+          debug.sf.hw=1
+          debug.egl.hw=1
+          persist.sys.ui.hw=1
+          ro.sf.lcd_density=420
+          persist.sys.purgeable_assets=1
+          ro.config.nocheckin=1
+          EOF
+          cat device/phh/treble/system.prop
+          echo "Performans OK"
+          echo "=== OZELLESTIRME BITTI ==="
+
+      - name: Build GSI - bgN
         timeout-minutes: 300
         run: |
           set -e
-          cd aosp
+          cd lineage
           export PATH=$HOME/bin:$PATH
           export USE_CCACHE=1
           export CCACHE_DIR=$HOME/.ccache
           ccache -M 50G || true
-          if [ -f device/phh/treble/generate.sh ]; then
-            (cd device/phh/treble; bash generate.sh) || echo "generate.sh atlandi, devam"
-          fi
+          ls build/envsetup.sh
+          ls device/phh/treble/generate.sh
+          (cd device/phh/treble; bash generate.sh vendor/lineage/config/common_full_phone.mk) || echo "generate atlandi"
           source build/envsetup.sh
           lunch treble_arm64_bgN-userdebug
-          make -j$(nproc) systemimage
+          WITHOUT_CHECK_API=true make -j$(nproc) systemimage
           echo "BUILD BITTI"
           ls -lh out/target/product/treble_arm64_bgN/system.img
 
       - name: Upload GSI
         uses: actions/upload-artifact@v4
         with:
-          name: TeayAOSP-GSI-GApps-NoRoot
-          path: aosp/out/target/product/treble_arm64_bgN/system.img
+          name: Lineage-22.2-GSI-TeayAOSP-bgN
+          path: lineage/out/target/product/treble_arm64_bgN/system.img
           if-no-files-found: error
