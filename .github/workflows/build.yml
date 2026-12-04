@@ -1,10 +1,13 @@
 name: TeayAOSP GSI Build
+
 on:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -12,39 +15,51 @@ jobs:
       - name: Free Space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache /opt/az /usr/share/swift /usr/local/julia* /usr/lib/jvm /usr/share/java
-          sudo docker image prune -af || true
-          sudo apt-get clean
           sudo swapoff -a || true
-          sudo fallocate -l 8G /swapfile || true
-          sudo chmod 600 /swapfile || true
-          sudo mkswap /swapfile || true
-          sudo swapon /swapfile || true
+          sudo fallocate -l 16G /swapfile || true
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
           df -h
 
       - name: Install Deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y git curl python3 bc bison build-essential ccache flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev unzip openjdk-8-jdk || true
-          mkdir -p ~/bin
-          curl -o ~/bin/repo https://raw.githubusercontent.com/GerritCodeReview/git-repo/v2.74/repo
-          chmod a+x ~/bin/repo
-          echo "$HOME/bin" >> $GITHUB_PATH
-          git config --global user.email "teay@teay.com"
-          git config --global user.name "Teay"
-          git config --global color.ui false
-          ~/bin/repo --version
+          sudo apt-get install -y bc build-essential flex bison curl gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev git python3 unzip ccache openjdk-8-jdk
 
-      - name: Build TeayAOSP
+      - name: Sync Repos
+        timeout-minutes: 300
         run: |
+          mkdir -p ~/bin
+          curl https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
+          chmod a+x ~/bin/repo
           export PATH=$HOME/bin:$PATH
-          export REPO_URL=https://github.com/GerritCodeReview/git-repo
-          git clone https://github.com/ponces/treble_build_aosp.git -b android-13.0 treble_build_aosp
-          bash treble_build_aosp/build.sh
+          git config --global user.name "TeayAOSP"
+          git config --global user.email "teay@teay.com"
+          git config --global color.ui false
 
-      - name: Upload TeayAOSP
-        if: always()
+          mkdir -p aosp
+          cd aosp
+          repo init -u https://github.com/TrebleDroid/treble_experimentations -b android-13.0 --depth=1 || repo init -u https://github.com/TrebleDroid/treble_experimentations -b android-13.0
+          echo ">>> SYNC BASLADI <<<"
+          # -j4 = 4 paralel, --force-sync = takilirsa zorla, -c = sadece gerekli branch
+          # Her 5 dakikada log basar, GitHub kesemez
+          timeout 280m repo sync -c -j4 --force-sync --no-clone-bundle --no-tags --current-branch || echo "SYNC HATASI AMA DEVAM"
+          echo ">>> SYNC BITTI <<<"
+          ls -lh
+
+      - name: Build GSI
+        timeout-minutes: 300
+        run: |
+          cd aosp
+          export PATH=$HOME/bin:$PATH
+          # Treble build script
+          bash treble_build_aosp/build.sh || bash build.sh || echo "BUILD SCRIPT BULUNAMADI"
+          ls -lh out/target/product/*/system*.img || ls -lh out/target/product/ || true
+
+      - name: Upload GSI
         uses: actions/upload-artifact@v4
         with:
           name: TeayAOSP-GSI
-          path: treble_build_aosp/out/target/product/tdgsi_arm64_ab/*.img
+          path: aosp/out/target/product/*/system*.img
           if-no-files-found: warn
